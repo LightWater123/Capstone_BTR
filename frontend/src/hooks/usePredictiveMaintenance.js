@@ -1,18 +1,19 @@
 import { useQuery } from '@tanstack/react-query';
 import api from '../api/api';
 
-export function usePredictiveMaintenance() {
-  const { data: maintenanceDates = [], isLoading, error } = useQuery({
-    queryKey: ['predictive-maintenance'],
+export function usePredictiveMaintenance(id) {
+  const { data: maintenanceData = {}, isLoading, error } = useQuery({
+    queryKey: ['predictive-maintenance', id],
     queryFn: async () => {
-      const { data } = await api.get('/api/maintenance/predictive');
-      return data; // should be an array of { asset_id, next_maintenance_checkup, … }
+      const { data } = await api.get(`/api/maintenance/predictive/${id}`);
+      return data; // should be an object with { id, article, description, last_repair_date, next_maintenance_checkup }
     },
     staleTime: 60_000, // 1 min cache
     refetchInterval: 10000, // 10 seconds refetch interval
     refetchOnMount: "always",
     refetchIntervalInBackground: false,
+    enabled: !!id, // Only run query if id is provided
   });
 
-  return { maintenanceDates, loading: isLoading, error };
+  return { maintenanceData, loading: isLoading, error };
 }

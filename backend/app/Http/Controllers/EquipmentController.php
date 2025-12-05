@@ -437,11 +437,11 @@ class EquipmentController extends Controller
         // $user = Auth::guard($guard)->user();
         
         // $query->whereNotNull('next_maintenance_date')->where("created_by", $user->email);
-        $query->whereNotNull('next_maintenance_date')->where('is_active', true);
+        $query->whereNotNull('next_due_date')->where('is_active', true);
             
             // We sort them by that date in ascending order ('asc').
             // This puts the SOONEST dates (including overdue ones) at the TOP.
-            $query->orderBy('next_maintenance_date', 'desc');
+            $query->orderBy('next_due_date', 'desc');
 
         // --- THIS IS THE NEW LOGIC ---
         

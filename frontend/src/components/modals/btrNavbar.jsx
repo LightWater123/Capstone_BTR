@@ -90,14 +90,14 @@ export default function BTRNavbar() {
 
             {isDropOpen && (
               <div className="absolute right-0 top-full mt-2 w-48 rounded-lg border bg-white shadow-lg py-1 z-40">
-                <a
+                {/* <a
                   onClick={handleCreateServiceAccount}
                   href="#"
                   className="block w-full text-left px-4 py-2 hover:bg-gray-100"
                 >
                   <UserPlus className="h-4 w-4 inline-block mr-2" />
                   Create Service User
-                </a>
+                </a> */}
 
                 <a
                   href="#"

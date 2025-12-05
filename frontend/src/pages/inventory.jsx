@@ -611,7 +611,7 @@ export default function InventoryDashboard() {
   // handle predictive submit
   const handlePredictiveSubmit = async (formData) => {
     console.log(
-      "Applying data to all selected IDs:",
+      "Applying predictive maintenance data to selected IDs:",
       selectedEquipmentIds,
       formData
     );
@@ -630,7 +630,7 @@ export default function InventoryDashboard() {
       await Promise.all(updatePromises);
 
       toast.success(
-        `Successfully activated predictive maintenance for ${selectedEquipmentIds.length} items!`
+        `Successfully set predictive maintenance schedule for ${selectedEquipmentIds.length} items!`
       );
 
       // Close modal, clear selection, and refresh the inventory list
@@ -723,13 +723,13 @@ export default function InventoryDashboard() {
                 Add Equipment
               </Button>
 
-              <Button
+              {/* <Button
                 onClick={() => navigate("/admin/maintenance-list")}
                 className="flex-1 px-3 py-0.5  text-white rounded-md font-semibold bg-blue-900 hover:bg-blue-950 "
               >
                 <Monitor className="h-5 w-5 inline-block mr-2" />
                 Monitor Maintenance
-              </Button>
+              </Button> */}
 
               <Button
                 className="flex-1 px-2 sm:px-3 py-0.5 rounded-md font-semibold text-xs sm:text-sm whitespace-nowrap disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed text-white bg-blue-900 hover:bg-blue-950"
@@ -771,7 +771,7 @@ export default function InventoryDashboard() {
               { name: "PPE", Icon: Car },
               { name: "RPCSP", Icon: Keyboard },
               { name: "Due soon", Icon: Calendar },
-              { name: "Overdue", Icon: Clock },
+              // { name: "Overdue", Icon: Clock },
             ].map((type) => {
               const isActive = category === type.name;
               return (
@@ -996,20 +996,36 @@ export default function InventoryDashboard() {
                   <TableHeader className="bg-black-100">
                     <TableRow>
                       <TableHead className="px-2 py-1">Equipment</TableHead>
-                      <TableHead className="px-2 py-1">
-                        {category === "Due soon" ? "Due Date" : "Scheduled Date"}
-                      </TableHead>
+                      {
+                        category === "Due soon" ? (
+                          <>
+                          <TableHead className="px-2 py-1">
+                            Description
+                          </TableHead>
+                          <TableHead className="px-2 py-1">
+                            ID
+                          </TableHead>
+                          <TableHead className="px-2 py-1">
+                            Due Date
+                          </TableHead>
+                          </>
+                        ) : (
+                          <TableHead className="px-2 py-1">
+                            Scheduled Date
+                          </TableHead>
+                        )
+                      }
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {[...currentItems]
                       .sort((a, b) => {
                         if (category === "Due soon") {
-                          const dateA = a.next_maintenance_date
-                            ? new Date(a.next_maintenance_date)
+                          const dateA = a.next_due_date
+                            ? new Date(a.next_due_date)
                             : Infinity;
-                          const dateB = b.next_maintenance_date
-                            ? new Date(b.next_maintenance_date)
+                          const dateB = b.next_due_date
+                            ? new Date(b.next_due_date)
                             : Infinity;
                           return dateA - dateB; // nearest due date
                         } else {
@@ -1027,9 +1043,21 @@ export default function InventoryDashboard() {
                           <TableCell className="px-2 py-1">
                             {item.article}
                           </TableCell>
+                          {
+                            category === "Due soon" && (
+                              <>
+                              <TableCell className="px-2 py-1">
+                                {item.description}
+                              </TableCell>
+                              <TableCell className="px-2 py-1">
+                                {item.semi_expendable_property_no || property_ro}
+                              </TableCell>
+                              </>
+                            )
+                          }
                           <TableCell className="px-2 py-1">
-                            {item.next_maintenance_date ? (
-                              new Date(item.next_maintenance_date).toLocaleDateString()
+                            {item.next_due_date ? (
+                              new Date(item.next_due_date).toLocaleDateString()
                             ) : (
                               <span className="text-gray-400 italic">—</span>
                             )}

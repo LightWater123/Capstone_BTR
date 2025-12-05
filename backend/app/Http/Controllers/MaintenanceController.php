@@ -336,104 +336,73 @@ class MaintenanceController extends Controller
 
     public function predictiveMaintenance(Request $request, $id)
     {
-        // VALIDATE MODAL INPUT
-        $request->validate([
-            'install_date' => 'required|date',
-            'daily_usage_hours' => 'required|numeric|min:0',
-            'operating_days' => 'required|array', // 1, 2, 3, 4, 5
-        ]);
+        // Get the specific equipment by ID
+        $equipment = Equipment::find($id);
+        
+        if (!$equipment) {
+            return response()->json(['error' => 'Equipment not found'], 404);
+        }
 
-        // GET EQUIPMENT & INPUTS
-        $equipment = Equipment::findOrFail($id);
-        $startDate = Carbon::parse($request->install_date);
-        $today = Carbon::today();
-        $dailyUsage = (float) $request->daily_usage_hours;
-        $operatingDays = $request->operating_days;
+        // Define maintenance intervals in MONTHS for each equipment type
+        $maintenanceIntervals = [
+            'airconditioner' => 6, // Checked every 6 months
+            'generator' => 3,      // Checked quarterly
+            'transformer' => 12,   // Checked annually
+            'computer' => 12,
+            'pc set' => 12,
+            'notebook' => 12,
+            'refrigerator' => 6,
+            'motor vehicle' => 7, // checked every 7 months
+        ];
 
-        // CALCULATE INITIAL RUN-HOURS
-        $initialRunHours = 0;
-        // Create a period from the start date up to yesterday
-        $period = CarbonPeriod::create($startDate, $today->copy()->subDay());
+        $interval = 0;
 
-        foreach ($period as $day) {
-            // Check if the day of the week (1=Mon, 7=Sun) is in the operating_days array
-            if (in_array($day->dayOfWeekIso, $operatingDays)) {
-                $initialRunHours += $dailyUsage;
+        // Find the matching keyword and its interval for the equipment's description
+        foreach ($maintenanceIntervals as $keyword => $months) {
+            if (stripos($equipment->description, $keyword) !== false) {
+                $interval = $months;
+                break; // Stop after finding the first match
+            } else if (stripos($equipment->article, $keyword) !== false) {
+                $interval = $months;
+                break;
             }
         }
 
-        // GET MAINTENANCE RULES
-        
-        // Find the rules from the 'equipment_types' collection
-        // match its 'name' against the equipment's 'article' field
-        $rules = EquipmentType::where('name', strtolower($equipment->article))->first();
+        // If a matching type was found and it requires maintenance (interval > 0), proceed
+        if ($interval > 0) {
+            // Use the last repair date from the form data
+            $lastRepairDate = $request->input('last_repair_date');
+            $nextMaintenanceDate = null;
 
-        // Handle if no rules are found for this article type
-        if (!$rules) {
-            $rules = EquipmentType::create([
-                'name' => strtolower($equipment->article),
-                'default_max_usage_hours' => 1000, // Default: 1000 hours
-                'default_max_time_days' => 365,    // Default: 1 year
+            // We can only calculate if we have a valid repair date
+            if ($lastRepairDate) {
+                // Ensure the date is a Carbon instance for calculations
+                $lastRepairDate = Carbon::parse($lastRepairDate);
+                // Calculate the next due date by adding the interval in months
+                $nextMaintenanceDate = (clone $lastRepairDate)->addMonths($interval);
+
+                // Save the calculated date back to the database for future use
+                $equipment->next_due_date = $nextMaintenanceDate;
+                $equipment->end_date = $lastRepairDate; // Update the last repair date
+                $equipment->save();
+                
+                Log::info("Updated maintenance schedule for equipment {$equipment->id}. Next due: {$nextMaintenanceDate->format('m/d/Y')}");
+            } else {
+                Log::info('No repair date provided for equipment: ' . $equipment->id);
+                return response()->json(['error' => 'Last repair date is required'], 400);
+            }
+
+            // Prepare the data for the response
+            return response()->json([
+                'id' => $equipment->id,
+                'article' => $equipment->article,
+                'description' => $equipment->description,
+                'last_repair_date' => $lastRepairDate->format('m/d/Y'),
+                'next_maintenance_checkup' => $nextMaintenanceDate->format('m/d/Y'),
             ]);
-            // return response()->json(['message' => 'No maintenance rules found for article type: ' . $equipment->article, 'error' => ''], 400);
         }
 
-        // Get thresholds. Check for item-specific overrides first, then use type defaults.
-        $maxUsageHours = $equipment->max_usage_hours ?? $rules->default_max_usage_hours;
-        $maxTimeDays = $equipment->max_time_days ?? $rules->default_max_time_days;
-
-        // Handle if rules are incomplete (e.g., no hours AND no days set)
-        if (is_null($maxUsageHours) && is_null($maxTimeDays)) {
-            return response()->json(['message' => 'Maintenance rules (thresholds) are incomplete for: ' . $equipment->article], 400);
-        }
-
-        // calculate maintenance date
-
-        // calculate average daily usage (spread over 7 days)
-        $daysPerWeek = count($operatingDays);
-        $totalWeeklyUsage = $dailyUsage * $daysPerWeek;
-        $averageDailyUsage = ($totalWeeklyUsage > 0) ? $totalWeeklyUsage / 7 : 0;
-
-        // calculate predicted date based on usage
-        $predictedUsageDate = Carbon::create(9999, 12, 31, 0, 0, 0); // Default to "never"
-        if (!is_null($maxUsageHours) && $averageDailyUsage > 0) {
-            $remainingUsageHours = $maxUsageHours - $initialRunHours;
-            // Calculate days left. If already overdue, set to 0.
-            $daysToHitUsageThreshold = ($remainingUsageHours > 0) ? $remainingUsageHours / $averageDailyUsage : 0;
-            // Add remaining days to *today*
-            $predictedUsageDate = $today->copy()->addDays(ceil($daysToHitUsageThreshold));
-        }
-
-        // calculate predicted date based on time
-        $predictedTimeDate = Carbon::create(9999, 12, 31, 0, 0, 0);
-        if (!is_null($maxTimeDays)) {
-            // Add max days to the install date
-            $predictedTimeDate = $startDate->copy()->addDays($maxTimeDays);
-        }
-        
-        // find final date
-        $nextMaintenanceDate = $predictedTimeDate->min($predictedUsageDate);
-
-        // Handle case where item never needs maintenance (e.g., 0 usage and no time limit)
-        if ($nextMaintenanceDate->equalTo(Carbon::create(9999, 12, 31, 0, 0, 0))) {
-            $nextMaintenanceDate = null; 
-        }
-
-        // save equipment details
-        $equipment->install_date = $startDate;
-        $equipment->daily_usage_hours = $dailyUsage;
-        $equipment->operating_days = $operatingDays;
-        $equipment->total_run_hours = $initialRunHours; // Set the "odometer"
-        $equipment->last_run_update = Carbon::now(); // Timestamp the activation/update
-        $equipment->next_maintenance_date = $nextMaintenanceDate; // predicted date
-        $equipment->save();
-
-        // return response
-        return response()->json([
-            'message' => 'Predictive maintenance activated for: ' . $equipment->article,
-            'calculated_initial_hours' => round($initialRunHours, 2),
-            'next_maintenance_date' => $nextMaintenanceDate ? $nextMaintenanceDate->toDateString() : null,
-        ]);
+        return response()->json(['error' => 'No maintenance interval found for this equipment'], 404);
     }
 
     public function setPickupDetails(Request $request, $id)
